@@ -1,4 +1,4 @@
-use std::io::StdoutLock;
+use std::io::{StdoutLock, Write};
 
 use serde::{Deserialize, Serialize};
 
@@ -8,6 +8,33 @@ pub struct Message<Payload> {
     #[serde(rename = "dest")]
     pub dst: String,
     pub body: Body<Payload>,
+}
+
+impl<Payload> Message<Payload> {
+    pub fn into_reply(self, id: Option<&mut usize>) -> Self {
+        Self {
+            src: self.dst,
+            dst: self.src,
+            body: Body {
+                msg_id: id.map(|id| {
+                    let mid = *id;
+                    *id += 1;
+                    mid
+                }),
+                payload: self.body.payload,
+                in_reply_to: self.body.msg_id,
+            },
+        }
+    }
+
+    pub fn send(&self, output: &mut impl Write) -> anyhow::Result<()>
+    where
+        Payload: Serialize,
+    {
+        serde_json::to_writer(&mut *output, self)?;
+        output.write_all(b"\n")?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

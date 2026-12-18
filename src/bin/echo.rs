@@ -6,47 +6,35 @@ use std::io::{BufRead, StdoutLock, Write};
 #[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "snake_case")]
 #[serde(tag = "type")]
-enum EchoPayload {
+enum Payload {
     Echo { echo: String },
     EchoOk { echo: String },
 }
 // soon to be turned into a trait so we can define different process methods per node type
 struct EchoNode {
-    msg_id: usize,
+    id: usize,
 }
 
-impl Node<(), EchoPayload> for EchoNode {
+impl Node<(), Payload> for EchoNode {
     fn from_init(_state: (), _init: Init) -> anyhow::Result<Self>
     where
         Self: Sized,
     {
-        Ok(EchoNode { msg_id: 1 })
+        Ok(EchoNode { id: 1 })
     }
 
-    fn process(
-        &mut self,
-        msg: Message<EchoPayload>,
-        output: &mut StdoutLock,
-    ) -> anyhow::Result<()> {
+    fn process(&mut self, msg: Message<Payload>, output: &mut StdoutLock) -> anyhow::Result<()> {
         // parse the input as message whose message/body is Echo::Payload or something.
 
         // if the type is "echo", construct a message with the src/dest swapped,
         // and body has payload EchoOk with the string being the echo string we just got.
-        let reply = match msg.body.payload {
-            EchoPayload::Echo { echo } => Message {
-                src: msg.dst,
-                dst: msg.src,
-                body: Body {
-                    payload: EchoPayload::EchoOk { echo },
-                    msg_id: {
-                        let id = self.msg_id;
-                        self.msg_id += 1;
-                        Some(id)
-                    },
-                    in_reply_to: msg.body.msg_id,
-                },
-            },
-            EchoPayload::EchoOk { echo: _ } => {
+        let mut reply = msg.into_reply(Some(&mut self.id));
+        match reply.body.payload {
+            Payload::Echo { echo } => {
+                reply.body.payload = Payload::EchoOk { echo };
+                reply.send(output)?;
+            }
+            Payload::EchoOk { echo: _ } => {
                 // same thing, we never really expect to get an echo ok cause we are not the
                 // maelstrom servers
                 anyhow::bail!("We aren't the malestrom servers so we shouldn't be getting this!")
@@ -93,7 +81,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut state = EchoNode::from_init((), init)?;
     for input in stdin {
-        let input: Message<EchoPayload> = serde_json::from_str(&input?.to_string()).expect("");
+        let input: Message<Payload> = serde_json::from_str(&input?.to_string()).expect("");
         state.process(input, &mut stdout)?;
     }
 
