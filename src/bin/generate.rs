@@ -45,10 +45,8 @@ impl Node<(), Payload> for GenerateNode {
                 // maelstrom servers
                 anyhow::bail!("We aren't the malestrom servers so we shouldn't be getting this!")
             }
-        };
+        }
 
-        serde_json::to_writer(&mut *output, &reply)?;
-        output.write_all(b"\n")?;
         Ok(())
     }
 }
